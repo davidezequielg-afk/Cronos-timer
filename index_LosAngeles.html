@@ -58,10 +58,10 @@ input[type=time]{padding:4px 6px}
       <input id="copia" type="file" accept=".json" class="hide">
       <span class="sub" id="copiaMsg" style="margin:0"></span>
     </div>
-    <div class="scroll" style="max-height:260px"><table><thead><tr><th>Nº</th><th>Nombre</th><th>Horario</th><th>Vacaciones</th><th></th></tr></thead><tbody id="lista"></tbody></table></div>
+    <div class="scroll" style="max-height:260px"><table><thead><tr><th>Nº</th><th>Nombre</th><th>Horario</th><th>Horas/día</th><th>Vacaciones</th><th></th></tr></thead><tbody id="lista"></tbody></table></div>
     <div id="editor" class="hide" style="margin-top:14px">
       <input type="hidden" id="edEmp">
-      <div class="row" style="margin-bottom:8px"><b id="edTitulo"></b><label>Nombre<input id="edNombre"></label></div>
+      <div class="row" style="margin-bottom:8px"><b id="edTitulo"></b><label>Nombre<input id="edNombre"></label><label>Horas por día (ej. 7:30)<input id="edJornada" placeholder="general" style="width:110px"></label></div>
       <div style="overflow-x:auto"><table><thead><tr><th>Día</th><th>Entrada 1</th><th>Salida 1</th><th>Entrada 2</th><th>Salida 2</th></tr></thead><tbody id="semana"></tbody></table></div>
       <p class="sub" style="margin:6px 0">Deja vacío el día que no trabaja.</p>
       <b>Vacaciones</b>
@@ -104,7 +104,7 @@ input[type=time]{padding:4px 6px}
       <label>Hasta<input type="date" id="to"></label>
       <label>Empleado<select id="emp"><option value="">Todos</option></select></label>
       <label>Ignorar fichajes repetidos (min)<input type="number" id="dedupe" value="2" min="0" style="width:90px"></label>
-      <label>Horas extra después de (h/día)<input type="number" id="jornada" value="8" min="0" step="0.25" style="width:90px"></label>
+      <label>Horas extra después de (h/día, general)<input type="number" id="jornada" value="8" min="0" step="0.25" style="width:90px"></label>
       <button class="p" id="export">Exportar a Excel</button>
     </div>
   </div>
@@ -143,16 +143,17 @@ const DIAS_L=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábad
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const ORDEN=[1,2,3,4,5,6,0];
 const TURNO=[['13:30','15:00'],['20:30','08:30']];
-let punches=[], names={}, horarios={}, turnos={}, vacaciones={}, tolerancia=10, mesCal=dia1(new Date());
+let punches=[], names={}, horarios={}, turnos={}, vacaciones={}, jornadas={}, tolerancia=10, mesCal=dia1(new Date());
 function dia1(d){return new Date(d.getFullYear(),d.getMonth(),1)}
 const leer=(k,def)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??def}catch(e){return def}};
-names=leer('cronos_names',{}); horarios=leer('cronos_horarios',{}); turnos=leer('cronos_turnos',{}); vacaciones=leer('cronos_vacaciones',{}); tolerancia=leer('cronos_tolerancia',10);
+names=leer('cronos_names',{}); horarios=leer('cronos_horarios',{}); turnos=leer('cronos_turnos',{}); vacaciones=leer('cronos_vacaciones',{}); jornadas=leer('cronos_jornadas',{}); tolerancia=leer('cronos_tolerancia',10);
 function guardarTodo(){
   try{
     localStorage.setItem('cronos_names',JSON.stringify(names));
     localStorage.setItem('cronos_horarios',JSON.stringify(horarios));
     localStorage.setItem('cronos_turnos',JSON.stringify(turnos));
     localStorage.setItem('cronos_vacaciones',JSON.stringify(vacaciones));
+    localStorage.setItem('cronos_jornadas',JSON.stringify(jornadas));
     localStorage.setItem('cronos_tolerancia',JSON.stringify(tolerancia));
     return true;
   }catch(e){return false}
@@ -210,15 +211,15 @@ async function load(files){
 }
 
 /* ---------- Empleados y horarios ---------- */
-const idsEmpleados=()=>[...new Set([...punches.map(p=>p.emp),...Object.keys(names),...Object.keys(horarios),...Object.keys(vacaciones),...Object.values(turnos).flat()])].sort(porNumero);
+const idsEmpleados=()=>[...new Set([...punches.map(p=>p.emp),...Object.keys(names),...Object.keys(horarios),...Object.keys(vacaciones),...Object.keys(jornadas),...Object.values(turnos).flat()])].sort(porNumero);
 const etiqueta=i=>`${i}${names[i]?' · '+names[i]:''}`;
 
 function listaEmpleados(){
   const ids=idsEmpleados(), cur=$('emp').value, ed=$('edEmp').value;
   $('emp').innerHTML='<option value="">Todos</option>'+ids.map(i=>`<option value="${esc(i)}">${esc(etiqueta(i))}</option>`).join('');
   $('emp').value=ids.includes(cur)?cur:'';
-  $('lista').innerHTML=ids.length?ids.map(i=>`<tr data-id="${esc(i)}"><td>${esc(i)}</td><td>${esc(names[i]||'')}</td><td>${esc(resumenHorario(i))}</td><td>${esc(resumenVacaciones(i))}</td><td><button>Editar</button></td></tr>`).join('')
-    :'<tr><td colspan="5">Carga el archivo de fichajes o agrega un empleado.</td></tr>';
+  $('lista').innerHTML=ids.length?ids.map(i=>`<tr data-id="${esc(i)}"><td>${esc(i)}</td><td>${esc(names[i]||'')}</td><td>${esc(resumenHorario(i))}</td><td>${i in jornadas?aHM(jornadas[i]):'general'}</td><td>${esc(resumenVacaciones(i))}</td><td><button>Editar</button></td></tr>`).join('')
+    :'<tr><td colspan="6">Carga el archivo de fichajes o agrega un empleado.</td></tr>';
   if(ed&&!ids.includes(ed)) cerrarEditor();
   $('nombresTxt').value=Object.keys(names).sort(porNumero).map(i=>`${i}=${names[i]}`).join('\n');
   const c=$('calEmp').value;
@@ -281,7 +282,15 @@ function leerVacaciones(){
   if(l.some((p,i)=>i&&p[0]<=l[i-1][1])) throw new Error('Vacaciones: hay períodos que se superponen.');
   return l;
 }
+/* "7:30", "7,5" u "8" a minutos; null si no se entiende */
+function leerHoras(t){
+  const s=t.trim(), hm=s.match(/^(\d{1,2}):([0-5]\d)$/);
+  const min=hm?+hm[1]*60+ +hm[2]:/^\d{1,2}([.,]\d+)?$/.test(s)?Math.round(parseFloat(s.replace(',','.'))*60):NaN;
+  return min>=0&&min<=1440?min:null;
+}
+const aHM=min=>`${Math.floor(min/60)}:${String(min%60).padStart(2,'0')}`;
 function editar(id){
+  $('edJornada').value=id in jornadas?aHM(jornadas[id]):'';
   $('edEmp').value=id; $('edTitulo').textContent='Empleado '+id; $('edNombre').value=names[id]||'';
   const h=horarios[id]||{};
   for(const d of ORDEN) for(let i=0;i<4;i++) $(`h${d}_${i}`).value=h[d]?.[i>>1]?.[i%2]||'';
@@ -309,6 +318,9 @@ function leerEditor(){
 function guardarEmpleado(){
   const id=$('edEmp').value; let h, v;
   try{h=leerEditor(); v=leerVacaciones()}catch(e){$('edMsg').textContent=e.message;return}
+  const txt=$('edJornada').value.trim(), min=txt?leerHoras(txt):null;
+  if(txt&&min===null){$('edMsg').textContent='Horas por día: escribe por ejemplo 7:30 u 8.';return}
+  if(txt) jornadas[id]=min; else delete jornadas[id];
   const nm=$('edNombre').value.trim();
   if(nm) names[id]=nm; else delete names[id];
   /* un horario vacío se guarda igual para que el empleado siga en la lista */
@@ -339,14 +351,14 @@ function copiarLunes(hasta){
 }
 function descargarCopia(){
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify({names,horarios,turnos,vacaciones,tolerancia},null,2)],{type:'application/json'}));
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({names,horarios,turnos,vacaciones,jornadas,tolerancia},null,2)],{type:'application/json'}));
   a.download='cronos_horarios.json'; a.click(); URL.revokeObjectURL(a.href);
 }
 async function cargarCopia(f){
   try{
     const j=JSON.parse(await f.text());
     if(!j||typeof j.horarios!=='object') throw 0;
-    Object.assign(names,j.names||{}); Object.assign(horarios,j.horarios); Object.assign(turnos,j.turnos||{}); Object.assign(vacaciones,j.vacaciones||{});
+    Object.assign(names,j.names||{}); Object.assign(horarios,j.horarios); Object.assign(turnos,j.turnos||{}); Object.assign(vacaciones,j.vacaciones||{}); Object.assign(jornadas,j.jornadas||{});
     if(Number.isFinite(j.tolerancia)) tolerancia=j.tolerancia;
     $('tol').value=tolerancia; guardarTodo(); cerrarEditor(); listaEmpleados(); if(punches.length) render();
     $('copiaMsg').textContent='Copia cargada ✓';
@@ -452,7 +464,7 @@ function summary(){
       /* las vacaciones se muestran aunque sean anteriores al primer fichaje */
       const antes=!e.primero||d<dia(e.primero);
       if(!times.length&&!deVacaciones(id,d)&&(antes||!bloquesDe(id,d).length)) continue;
-      rows.push(evaluarDia(id,d,times,lim));
+      rows.push(evaluarDia(id,d,times,id in jornadas?jornadas[id]*60000:lim));
     }
   }
   return {list,rows};

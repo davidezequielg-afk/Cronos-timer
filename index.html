@@ -46,13 +46,18 @@ details summary{cursor:pointer;color:var(--mut)}
       <label>Hasta<input type="date" id="to"></label>
       <label>Empleado<select id="emp"><option value="">Todos</option></select></label>
       <label>Ignorar fichajes repetidos (min)<input type="number" id="dedupe" value="2" min="0" style="width:90px"></label>
-      <label>Horas extra después de (h/día)<input type="number" id="jornada" value="8" min="0" step="0.25" style="width:90px"></label>
+      <label>Horas extra después de (h/día, general)<input type="number" id="jornada" value="8" min="0" step="0.25" style="width:90px"></label>
       <button class="p" id="export">Exportar a Excel</button>
     </div>
     <details style="margin-top:12px"><summary>Nombres de empleados (opcional)</summary>
       <p class="sub" style="margin:8px 0">Una línea por empleado: <code>número=Nombre</code>. Se recuerdan en este equipo.</p>
       <textarea id="names" placeholder="1=Ana López&#10;2=Pedro Ruiz"></textarea>
       <button id="applyNames" style="margin-top:6px">Aplicar nombres</button>
+    </details>
+    <details style="margin-top:12px"><summary>Horas por día de cada empleado (opcional)</summary>
+      <p class="sub" style="margin:8px 0">Una línea por empleado: <code>número=7:30</code>. Quien no figure usa el valor general.</p>
+      <textarea id="jornadas" aria-label="Horas por día de cada empleado" placeholder="7=7:30&#10;8=6:00"></textarea>
+      <button id="applyJornadas" style="margin-top:6px">Aplicar horas</button> <span id="jornadasMsg"></span>
     </details>
   </div>
 
@@ -85,7 +90,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 <script>
 const $=id=>document.getElementById(id);
 const DIAS=['dom','lun','mar','mié','jue','vie','sáb'];
-let punches=[], names={};
+let punches=[], names={}, jornadas={};
+try{ jornadas=JSON.parse(localStorage.getItem('cronos_jornadas'))||{} }catch(e){}
 try{ names=JSON.parse(localStorage.getItem('cronos_names')||'{}') }catch(e){}
 
 const p2=n=>String(n).padStart(2,'0');
@@ -135,6 +141,29 @@ async function load(files){
   $('names').value=Object.entries(names).map(([k,v])=>`${k}=${v}`).join('\n');
   $('app').classList.remove('hide'); render();
 }
+/* "7:30", "7,5" u "8" a minutos; null si no se entiende */
+function leerHoras(t){
+  const s=t.trim(), hm=s.match(/^(\d{1,2}):([0-5]\d)$/);
+  const min=hm?+hm[1]*60+ +hm[2]:/^\d{1,2}([.,]\d+)?$/.test(s)?Math.round(parseFloat(s.replace(',','.'))*60):NaN;
+  return min>=0&&min<=1440?min:null;
+}
+const aHM=min=>`${Math.floor(min/60)}:${String(min%60).padStart(2,'0')}`;
+const textoJornadas=()=>Object.keys(jornadas).sort((a,b)=>a-b).map(i=>`${i}=${aHM(jornadas[i])}`).join('\n');
+function aplicarJornadas(){
+  const nuevas={};
+  for(const l of $('jornadas').value.split(/\r?\n/)){
+    if(!l.trim()) continue;
+    const m=l.match(/^\s*(\d+)\s*=(.*)$/), min=m?leerHoras(m[2]):null;
+    if(min===null){$('jornadasMsg').textContent=`Revisa esta línea: ${l.trim()}`;return}
+    nuevas[m[1]]=min;
+  }
+  jornadas=nuevas;
+  let ok=true;
+  try{localStorage.setItem('cronos_jornadas',JSON.stringify(jornadas))}catch(e){ok=false}
+  $('jornadas').value=textoJornadas();
+  $('jornadasMsg').textContent=ok?'Horas guardadas ✓':'Aplicadas, pero este navegador no permite guardarlas.';
+  if(punches.length) render();
+}
 function summary(){
   const from=$('from').value?new Date($('from').value+'T00:00:00'):null;
   const to=$('to').value?new Date($('to').value+'T23:59:59'):null;
@@ -150,7 +179,7 @@ function summary(){
     days.get(k).times.push(p.dt);
   }
   const lim=Math.max(0,+$('jornada').value||0)*3600000;
-  return {list,rows:[...days.values()].map(d=>{const n=d.times.length,par=n%2===0;let ms=0;if(par)for(let i=0;i<n;i+=2)ms+=d.times[i+1]-d.times[i];return{...d,ms,n,par,ext:par?(d.date.getDay()===0?ms:Math.max(0,ms-lim)):0}})};
+  return {list,rows:[...days.values()].map(d=>{const n=d.times.length,par=n%2===0;let ms=0;if(par)for(let i=0;i<n;i+=2)ms+=d.times[i+1]-d.times[i];return{...d,ms,n,par,ext:par?(d.date.getDay()===0?ms:Math.max(0,ms-(d.emp in jornadas?jornadas[d.emp]*60000:lim))):0}})};
 }
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 function monthly(rows){
@@ -208,6 +237,8 @@ drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');load([...e.dataTransfer.files])};
 ['from','to','emp','dedupe','jornada'].forEach(i=>$(i).oninput=render);
 $('export').onclick=exportXlsx;
+$('jornadas').value=textoJornadas();
+$('applyJornadas').onclick=aplicarJornadas;
 $('applyNames').onclick=()=>{
   names={};
   for(const l of $('names').value.split(/\r?\n/)){const i=l.indexOf('=');if(i>0)names[l.slice(0,i).trim()]=l.slice(i+1).trim()}

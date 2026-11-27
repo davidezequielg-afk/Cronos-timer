@@ -21,3 +21,9 @@ Settings → Pages → Deploy from branch → `main` / `(root)`.
 ## Créditos
 
 Usa [SheetJS](https://sheetjs.com) (Apache-2.0), incluido en `index.html`.
+
+## Horarios y llegadas tarde
+
+En **Empleados y horarios** se carga el horario de cada empleado (hasta dos turnos por día) y la tolerancia. Quedan guardados en el navegador; usa **Descargar copia** para respaldarlos o pasarlos a otra PC (no subas esa copia al repositorio). Las horas se suman por tramos entrada-salida.
+
+En **Días de turno** se marcan en un calendario las fechas de turno de cada empleado; esos días se suman los tramos fijos 13:30–15:00 y 20:30–08:30 (del día siguiente).

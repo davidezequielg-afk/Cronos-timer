@@ -66,7 +66,7 @@ details summary{cursor:pointer;color:var(--mut)}
 
   <div class="card">
     <b>Resumen diario</b>
-    <div class="scroll"><table><thead><tr><th>Empleado</th><th>Nombre</th><th>Fecha</th><th>Día</th><th>Entrada</th><th>Salida</th><th>Horas</th><th>Extra</th><th>Fichajes</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>Empleado</th><th>Nombre</th><th>Fecha</th><th>Día</th><th>Fichajes (entrada–salida)</th><th>Horas</th><th>Extra</th><th>Observación</th></tr></thead><tbody id="tb"></tbody></table></div>
     <div class="sub" id="more" style="margin:8px 0 0"></div>
   </div>
 </div>
@@ -150,7 +150,7 @@ function summary(){
     days.get(k).times.push(p.dt);
   }
   const lim=Math.max(0,+$('jornada').value||0)*3600000;
-  return {list,rows:[...days.values()].map(d=>{const f=d.times[0],l=d.times[d.times.length-1],n=d.times.length,ms=l-f;return{...d,first:f,last:l,ms,n,ext:n>1?(d.date.getDay()===0?ms:Math.max(0,ms-lim)):0}})};
+  return {list,rows:[...days.values()].map(d=>{const n=d.times.length,par=n%2===0;let ms=0;if(par)for(let i=0;i<n;i+=2)ms+=d.times[i+1]-d.times[i];return{...d,ms,n,par,ext:par?(d.date.getDay()===0?ms:Math.max(0,ms-lim)):0}})};
 }
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 function monthly(rows){
@@ -159,27 +159,29 @@ function monthly(rows){
     const k=r.emp+'|'+r.date.getFullYear()+'-'+p2(r.date.getMonth()+1);
     if(!m.has(k)) m.set(k,{emp:r.emp,y:r.date.getFullYear(),mo:r.date.getMonth(),days:0,inc:0,ms:0,ext:0});
     const o=m.get(k);
-    if(r.n>1){o.days++;o.ms+=r.ms;o.ext+=r.ext}else o.inc++;
+    if(r.par){o.days++;o.ms+=r.ms;o.ext+=r.ext}else o.inc++;
   }
   return [...m.values()].sort((a,b)=>a.emp.localeCompare(b.emp,undefined,{numeric:true})||a.y-b.y||a.mo-b.mo);
 }
+const tramos=t=>{const o=[];for(let i=0;i<t.length;i+=2)o.push(`${fmtT(t[i])}–${t[i+1]?fmtT(t[i+1]):'?'}`);return o.join(' · ')};
 function render(){
   const {list,rows}=summary();
   const tot=rows.reduce((s,r)=>s+r.ms,0);
   $('stats').innerHTML=[`${rows.length.toLocaleString()} días-empleado`,`${list.length.toLocaleString()} fichajes`,`${new Set(rows.map(r=>r.emp)).size} empleados`,`${Math.round(tot/3600000).toLocaleString()} h totales`,`${Math.round(rows.reduce((s,r)=>s+r.ext,0)/3600000).toLocaleString()} h extra`].map(t=>`<span class="chip">${t}</span>`).join('');
   const mrows=monthly(rows);
   $('tm').innerHTML=mrows.slice(0,500).map(o=>`<tr><td>${o.emp}</td><td>${names[o.emp]||''}</td><td>${MESES[o.mo]} ${o.y}</td><td>${o.days}</td><td>${o.inc}</td><td><b>${fmtH(o.ms)}</b></td><td>${fmtH(o.ms-o.ext)}</td><td><b>${fmtH(o.ext)}</b></td><td>${o.days?fmtH(o.ms/o.days):'—'}</td></tr>`).join('');
-  $('morem').textContent=(mrows.length>500?`Mostrando 500 de ${mrows.length} filas. `:'')+'Días incompletos = días con un solo fichaje (no suman horas). Los domingos cuentan completos como horas extra.';
+  $('morem').textContent=(mrows.length>500?`Mostrando 500 de ${mrows.length} filas. `:'')+'Días incompletos = días con fichajes impares (no suman horas). Los domingos cuentan completos como horas extra.';
   const LIM=500;
-  $('tb').innerHTML=rows.slice(0,LIM).map(r=>`<tr><td>${r.emp}</td><td>${names[r.emp]||''}</td><td>${fmtD(r.date)}</td><td>${DIAS[r.date.getDay()]}</td><td>${fmtT(r.first)}</td><td>${r.n>1?fmtT(r.last):'—'}</td><td>${r.n>1?fmtH(r.ms):'—'}</td><td>${r.ext?fmtH(r.ext):''}</td><td>${r.n}</td></tr>`).join('');
+  $('tb').innerHTML=rows.slice(0,LIM).map(r=>`<tr><td>${r.emp}</td><td>${names[r.emp]||''}</td><td>${fmtD(r.date)}</td><td>${DIAS[r.date.getDay()]}</td><td>${tramos(r.times)}</td><td>${r.par?fmtH(r.ms):'—'}</td><td>${r.ext?fmtH(r.ext):''}</td><td>${r.par?'':'Falta un fichaje: revisar'}</td></tr>`).join('');
   $('more').textContent=rows.length>LIM?`Mostrando ${LIM} de ${rows.length.toLocaleString()} filas. El Excel incluye todas.`:'';
 }
 function exportXlsx(){
   const {list,rows}=summary();
   const serial=d=>(d.getTime()-d.getTimezoneOffset()*60000)/86400000+25569;
   const tfrac=d=>(d.getHours()*3600+d.getMinutes()*60+d.getSeconds())/86400;
-  const A=[['Empleado','Nombre','Fecha','Día','Entrada','Salida','Horas','Horas extra','Nº fichajes']];
-  for(const r of rows) A.push([+r.emp||r.emp,names[r.emp]||'',Math.floor(serial(r.date)),DIAS[r.date.getDay()],tfrac(r.first),r.n>1?tfrac(r.last):'',r.n>1?r.ms/86400000:'',r.n>1?r.ext/86400000:'',r.n]);
+  const max=Math.max(2,...rows.map(r=>Math.ceil(r.n/2))),P=[...Array(max).keys()],H=4+2*max;
+  const A=[['Empleado','Nombre','Fecha','Día',...P.flatMap(i=>[`Entrada ${i+1}`,`Salida ${i+1}`]),'Horas','Horas extra','Nº fichajes']];
+  for(const r of rows) A.push([+r.emp||r.emp,names[r.emp]||'',Math.floor(serial(r.date)),DIAS[r.date.getDay()],...P.flatMap(i=>[0,1].map(j=>r.times[2*i+j]?tfrac(r.times[2*i+j]):'')),r.par?r.ms/86400000:'',r.par?r.ext/86400000:'',r.n]);
   const M=[['Empleado','Nombre','Año','Mes','Días trabajados','Días incompletos','Horas trabajadas','Horas normales','Horas extra','Promedio/día']];
   for(const o of monthly(rows)) M.push([+o.emp||o.emp,names[o.emp]||'',o.y,MESES[o.mo],o.days,o.inc,o.ms/86400000,(o.ms-o.ext)/86400000,o.ext/86400000,o.days?o.ms/o.days/86400000:'']);
   const B=[['Empleado','Nombre','Fecha','Hora','Fecha y hora']];
@@ -187,12 +189,12 @@ function exportXlsx(){
   const wb=XLSX.utils.book_new();
   const s0=XLSX.utils.aoa_to_sheet(M);const s1=XLSX.utils.aoa_to_sheet(A), s2=XLSX.utils.aoa_to_sheet(B);
   const fmt=(ws,n,cols)=>{for(let r=1;r<n;r++)for(const [c,z] of cols){const a=XLSX.utils.encode_cell({r,c});if(ws[a]&&ws[a].v!=='')ws[a].z=z}};
-  fmt(s1,A.length,[[2,'dd/mm/yyyy'],[4,'hh:mm'],[5,'hh:mm'],[6,'[h]:mm'],[7,'[h]:mm']]);
+  fmt(s1,A.length,[[2,'dd/mm/yyyy'],...P.flatMap(i=>[[4+2*i,'hh:mm'],[5+2*i,'hh:mm']]),[H,'[h]:mm'],[H+1,'[h]:mm']]);
   fmt(s2,B.length,[[2,'dd/mm/yyyy'],[3,'hh:mm:ss'],[4,'dd/mm/yyyy hh:mm:ss']]);
   fmt(s0,M.length,[[6,'[h]:mm'],[7,'[h]:mm'],[8,'[h]:mm'],[9,'[h]:mm']]);
   s0['!cols']=[{wch:10},{wch:22},{wch:7},{wch:12},{wch:16},{wch:16},{wch:16},{wch:15},{wch:12},{wch:13}];
   s0['!autofilter']={ref:s0['!ref']};
-  s1['!cols']=[{wch:10},{wch:22},{wch:12},{wch:6},{wch:9},{wch:9},{wch:9},{wch:11},{wch:12}];
+  s1['!cols']=[{wch:10},{wch:22},{wch:12},{wch:6},...P.flatMap(()=>[{wch:10},{wch:10}]),{wch:9},{wch:11},{wch:12}];
   s2['!cols']=[{wch:10},{wch:22},{wch:12},{wch:10},{wch:20}];
   s1['!autofilter']={ref:s1['!ref']}; s2['!autofilter']={ref:s2['!ref']};
   XLSX.utils.book_append_sheet(wb,s0,'Reporte mensual'); XLSX.utils.book_append_sheet(wb,s1,'Resumen diario'); XLSX.utils.book_append_sheet(wb,s2,'Fichajes');

@@ -111,6 +111,31 @@ input[type=time]{padding:4px 6px}
 
   <div class="card"><div class="chips" id="stats"></div></div>
 
+  <div class="row" role="tablist" style="margin-bottom:16px">
+    <button class="p" id="tabRep" role="tab" aria-selected="true">Reportes</button>
+    <button id="tabHc" role="tab" aria-selected="false">Headcount</button>
+  </div>
+
+  <div id="vistaHc" class="hide">
+  <div class="card">
+    <b>Headcount diario</b>
+    <div class="scroll" style="max-height:300px"><table><thead><tr><th>Fecha</th><th>Día</th><th>Presentes</th><th>Ausentes por vacaciones</th><th>Ausentes sin justificar</th></tr></thead><tbody id="hcd"></tbody></table></div>
+  </div>
+
+  <div class="card">
+    <b>Headcount semanal</b>
+    <div class="scroll" style="max-height:300px"><table><thead><tr><th>Semana (lunes a domingo)</th><th>Empleados que asistieron</th><th>Promedio de presentes por día</th><th>Asistencias (días-persona)</th></tr></thead><tbody id="hcs"></tbody></table></div>
+    <div class="sub" style="margin:8px 0 0">Presente = empleado con al menos un fichaje ese día. El promedio cuenta solo los días con alguien presente. Se respetan los filtros de fecha y empleado.</div>
+  </div>
+
+  <div class="card">
+    <b>Headcount mensual</b>
+    <div class="scroll" style="max-height:300px"><table><thead><tr><th>Mes</th><th>Empleados que asistieron</th><th>Promedio de presentes por día</th><th>Asistencias (días-persona)</th></tr></thead><tbody id="hcm"></tbody></table></div>
+  </div>
+
+  </div>
+
+  <div id="vistaRep">
   <div class="card">
     <b>Reporte mensual</b>
     <div class="scroll"><table><thead><tr><th>Empleado</th><th>Nombre</th><th>Mes</th><th>Días trabajados</th><th>Incompletos</th><th>Días de turno</th><th>Ausencias por vacaciones</th><th>Ausencias sin justificar</th><th>Llegadas tarde</th><th>Min. acumulados</th><th>Min. excedidos</th><th>Horas trabajadas</th><th>Horas normales</th><th>Horas extra</th></tr></thead><tbody id="tm"></tbody></table></div>
@@ -122,6 +147,7 @@ input[type=time]{padding:4px 6px}
     <label style="flex-direction:row;align-items:center;margin:6px 0"><input type="checkbox" id="soloNov"> Solo llegadas tarde, ausencias y días para revisar</label>
     <div class="scroll"><table><thead><tr><th>Empleado</th><th>Nombre</th><th>Fecha</th><th>Día</th><th>Fichajes</th><th>Horas</th><th>Extra</th><th>De turno</th><th>Llegadas</th><th>Observación</th></tr></thead><tbody id="tb"></tbody></table></div>
     <div class="sub" id="more" style="margin:8px 0 0"></div>
+  </div>
   </div>
 </div>
 </main>
@@ -484,6 +510,31 @@ function monthly(rows){
   for(const o of m.values()) o.exc=Math.max(0,o.min-tolerancia);
   return [...m.values()].sort((a,b)=>porNumero(a.emp,b.emp)||a.y-b.y||a.mo-b.mo);
 }
+/* un renglón por fecha y otro por semana, a partir del resumen diario */
+function headcount(rows){
+  const dias=new Map();
+  for(const r of rows){
+    const k=key(r.date);
+    if(!dias.has(k)) dias.set(k,{date:r.date,ids:[],vac:0,aus:0});
+    const o=dias.get(k);
+    if(r.n) o.ids.push(r.emp);
+    else if(r.falta){ if(r.vac) o.vac++; else o.aus++; }
+  }
+  const diario=[...dias.values()].sort((a,b)=>a.date-b.date);
+  const agrupar=inicioDe=>{
+    const g=new Map();
+    for(const d of diario){
+      const desde=inicioDe(d.date), k=key(desde);
+      if(!g.has(k)) g.set(k,{desde,ids:new Set(),dias:0,total:0});
+      const s=g.get(k);
+      for(const i of d.ids) s.ids.add(i);
+      if(d.ids.length){s.dias++;s.total+=d.ids.length}
+    }
+    return [...g.values()].map(s=>({...s,unicos:s.ids.size,prom:s.dias?Math.round(s.total/s.dias*10)/10:0}));
+  };
+  const semanal=agrupar(d=>sumarDias(d,-((d.getDay()+6)%7))).map(s=>({...s,lunes:s.desde,domingo:sumarDias(s.desde,6)}));
+  return {diario,semanal,mensual:agrupar(dia1)};
+}
 const novedad=r=>r.nTarde>0||r.falta||r.obs.some(o=>o!=='Sin horario');
 const horaSig=(d,base)=>fmtT(d)+(d.getDate()!==base.getDate()?' (+1)':'');
 const mesDe=(emp,y,mo)=>`${emp}|${y}-${mo}`;
@@ -495,6 +546,10 @@ function render(){
   const LIM=500, mrows=monthly(rows);
   const pasados=new Set(mrows.filter(o=>o.exc).map(o=>mesDe(o.emp,o.y,o.mo)));
   $('tm').innerHTML=mrows.slice(0,LIM).map(o=>`<tr><td>${esc(o.emp)}</td><td>${esc(names[o.emp]||'')}</td><td>${MESES[o.mo]} ${o.y}</td><td>${o.days}</td><td>${o.inc}</td><td>${o.turnos}</td><td>${o.vac}</td><td>${o.aus}</td><td>${o.tardes}</td><td>${o.min}</td><td class="${o.exc?'mal':''}">${o.exc}</td><td><b>${fmtH(o.ms)}</b></td><td>${fmtH(o.ms-o.ext)}</td><td><b>${fmtH(o.ext)}</b></td></tr>`).join('');
+  const hc=headcount(rows);
+  $('hcd').innerHTML=hc.diario.map(d=>`<tr><td>${fmtD(d.date)}</td><td>${DIAS[d.date.getDay()]}</td><td><b>${d.ids.length}</b></td><td>${d.vac}</td><td>${d.aus}</td></tr>`).join('');
+  $('hcs').innerHTML=hc.semanal.map(s=>`<tr><td>${fmtD(s.lunes)} al ${fmtD(s.domingo)}</td><td><b>${s.unicos}</b></td><td>${s.prom}</td><td>${s.total}</td></tr>`).join('');
+  $('hcm').innerHTML=hc.mensual.map(s=>`<tr><td>${MESES[s.desde.getMonth()]} ${s.desde.getFullYear()}</td><td><b>${s.unicos}</b></td><td>${s.prom}</td><td>${s.total}</td></tr>`).join('');
   $('morem').textContent=(mrows.length>LIM?`Mostrando ${LIM} de ${mrows.length} filas. `:'')+'Incompletos = días con fichajes impares (no suman horas). Los domingos cuentan completos como horas extra.';
   const vis=$('soloNov').checked?rows.filter(novedad):rows;
   $('tb').innerHTML=vis.slice(0,LIM).map(r=>`<tr><td>${esc(r.emp)}</td><td>${esc(names[r.emp]||'')}</td><td>${fmtD(r.date)}</td><td>${DIAS[r.date.getDay()]}</td><td>${r.pares.map(([a,b])=>`${horaSig(a,r.date)}–${b?horaSig(b,r.date):'?'}`).join(' · ')}</td><td>${r.par?fmtH(r.ms):'—'}</td><td>${r.ext?fmtH(r.ext):''}</td><td>${r.turno?'✓':''}</td><td>${llegadasHtml(r,pasados)}</td><td>${r.obs.join('. ')}</td></tr>`).join('');
@@ -522,6 +577,10 @@ function exportXlsx(){
   const H=5+2*maxPares;
   hoja(A,'Resumen diario',[[2,'dd/mm/yyyy'],...P.flatMap(i=>[[5+2*i,'hh:mm'],[6+2*i,'hh:mm']]),[H,'[h]:mm'],[H+1,'[h]:mm']],[10,22,12,6,9,...P.flatMap(()=>[10,10]),8,11,14,13,44,34,12]);
   hoja(B,'Fichajes',[[2,'dd/mm/yyyy'],[3,'hh:mm:ss'],[4,'dd/mm/yyyy hh:mm:ss']],[10,22,12,10,20]);
+  const hc=headcount(rows);
+  hoja([['Fecha','Día','Presentes','Ausentes por vacaciones','Ausentes sin justificar'],...hc.diario.map(d=>[Math.floor(serial(d.date)),DIAS[d.date.getDay()],d.ids.length,d.vac,d.aus])],'Headcount diario',[[0,'dd/mm/yyyy']],[12,6,11,24,24]);
+  hoja([['Semana desde','Semana hasta','Empleados que asistieron','Promedio de presentes por día','Asistencias (días-persona)'],...hc.semanal.map(s=>[Math.floor(serial(s.lunes)),Math.floor(serial(s.domingo)),s.unicos,s.prom,s.total])],'Headcount semanal',[[0,'dd/mm/yyyy'],[1,'dd/mm/yyyy']],[14,14,25,30,26]);
+  hoja([['Año','Mes','Empleados que asistieron','Promedio de presentes por día','Asistencias (días-persona)'],...hc.mensual.map(s=>[s.desde.getFullYear(),MESES[s.desde.getMonth()],s.unicos,s.prom,s.total])],'Headcount mensual',[],[7,12,25,30,26]);
   XLSX.writeFile(wb,'Horarios_Empleados.xlsx');
 }
 
@@ -529,6 +588,12 @@ function exportXlsx(){
 $('semana').innerHTML=ORDEN.map(d=>`<tr><td>${DIAS_L[d]}</td>${[0,1,2,3].map(i=>`<td><input type="time" id="h${d}_${i}" aria-label="${DIAS_L[d]} ${i%2?'salida':'entrada'} turno ${(i>>1)+1}"></td>`).join('')}</tr>`).join('');
 $('vacas').innerHTML=[0,1,2,3].map(i=>`<tr><td>${i+1}</td>${[0,1].map(j=>`<td><input type="date" id="v${i}_${j}" aria-label="Vacaciones período ${i+1} ${j?'hasta':'desde'}"></td>`).join('')}<td id="vd${i}"></td></tr>`).join('');
 $('vacas').oninput=()=>[0,1,2,3].forEach(diasPeriodo);
+function solapa(hc){
+  $('vistaHc').classList.toggle('hide',!hc); $('vistaRep').classList.toggle('hide',hc);
+  for(const [id,on] of [['tabHc',hc],['tabRep',!hc]]){$(id).classList.toggle('p',on);$(id).setAttribute('aria-selected',on)}
+}
+$('tabRep').onclick=()=>solapa(false);
+$('tabHc').onclick=()=>solapa(true);
 const drop=$('drop');
 drop.onclick=()=>$('file').click();
 $('file').onchange=e=>load([...e.target.files]);
